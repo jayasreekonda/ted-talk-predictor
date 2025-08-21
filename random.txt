@@ -1,0 +1,194 @@
+import streamlit as st
+from recommender import TEDRecommender
+import pandas as pd
+import ast
+import random
+
+# Load recommender
+recommender = TEDRecommender()
+df = recommender.df
+
+st.set_page_config(page_title="TED Talk Recommender", layout="wide")
+st.title("🎤 TED Talk Recommender")
+
+# Random TED Talk Button
+if st.button("🎲 Surprise Me with a Random TED Talk!"):
+    random_row = df.sample(1).iloc[0]
+    st.markdown("## 🎁 Here's a Random Pick:")
+    st.markdown(f"### 🎤 {random_row['title']}")
+    st.markdown(f"**👤 Speaker:** {random_row['main_speaker']}")
+    st.markdown(f"**🎉 Event:** {random_row['event']}")
+    st.markdown(f"**👁️ Views:** {random_row['views']}")
+    st.markdown(f"**⏱️ Duration:** {random_row['duration']} seconds")
+    st.markdown(f"**📅 Published:** {random_row['published_date']}")
+    st.markdown(f"**🏷️ Tags:** {', '.join(ast.literal_eval(random_row['tags']))}")
+    st.markdown(f"**📝 Description:** {random_row['description']}")
+    
+    # Link to TED Talk using the 'url' column
+    ted_url = random_row['url']  # 'url' is the correct column name
+    st.markdown(f'<a href="{ted_url}" target="_blank">📺 Watch on TED Talks</a>', unsafe_allow_html=True)
+    st.markdown("---")
+
+# Dropdown for title selection
+selected_title = st.selectbox("Select a TED Talk title you like:", sorted(df['title'].unique()))
+
+# Optional filters
+with st.expander("🔍 Advanced Filters"):
+    # Filter by speaker
+    speakers = sorted(df['main_speaker'].dropna().unique())
+    selected_speaker = st.selectbox("🎙️ Filter by speaker (optional):", ["All"] + speakers)
+
+    # Filter by tag
+    all_tags = set()
+    for tags in df['tags'].dropna():
+        try:
+            all_tags.update(ast.literal_eval(tags))
+        except:
+            pass
+    selected_tag = st.selectbox("🏷️ Filter by tag (optional):", ["All"] + sorted(all_tags))
+
+    # Sort option
+    sort_by = st.selectbox("📊 Sort recommendations by:", ["Relevance", "Views", "Published Date"])
+
+if selected_title:
+    recommendations = recommender.recommend(selected_title)
+
+    if recommendations is not None:
+        # Apply filters
+        if selected_speaker != "All":
+            recommendations = recommendations[recommendations['main_speaker'] == selected_speaker]
+
+        if selected_tag != "All":
+            recommendations = recommendations[recommendations['tags'].apply(lambda t: selected_tag in ast.literal_eval(t))]
+
+        # Apply sorting
+        if sort_by == "Views":
+            recommendations = recommendations.sort_values(by="views", ascending=False)
+        elif sort_by == "Published Date":
+            recommendations = recommendations.sort_values(by="published_date", ascending=False)
+
+        st.subheader("🎯 Recommended TED Talks")
+        if not recommendations.empty:
+            for _, row in recommendations.iterrows():
+                st.markdown(f"### 🎤 {row['title']}")
+                st.markdown(f"**👤 Speaker:** {row['main_speaker']}")
+                st.markdown(f"**🎉 Event:** {row['event']}")
+                st.markdown(f"**👁️ Views:** {row['views']}")
+                st.markdown(f"**⏱️ Duration:** {row['duration']} seconds")
+                st.markdown(f"**📅 Published:** {row['published_date']}")
+                st.markdown(f"**🏷️ Tags:** {', '.join(ast.literal_eval(row['tags']))}")
+                st.markdown(f"**📝 Description:** {row['description']}")
+                
+                # Link to TED Talk using the 'url' column
+                ted_url = row['url']  # 'url' is the correct column name
+                st.markdown(f'<a href="{ted_url}" target="_blank">📺 Watch on TED Talks</a>', unsafe_allow_html=True)
+                st.markdown("---")
+        else:
+            st.warning("😕 No results found for the selected filters.")
+    else:
+        st.error("🚫 Title not found in TED Talks.")
+
+
+
+
+
+import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
+class TEDRecommender:
+    def __init__(self, data_path="ted_main.csv"):
+        # Load the dataset
+        self.df = pd.read_csv(data_path)
+        
+        # Drop rows with missing 'title' or 'description'
+        self.df.dropna(subset=['title', 'description'], inplace=True)
+        self.df['description'] = self.df['description'].fillna('')
+        
+        # Vectorize the descriptions using TF-IDF
+        self.vectorizer = TfidfVectorizer(stop_words='english')
+        self.tfidf_matrix = self.vectorizer.fit_transform(self.df['description'])
+        
+        # Compute the cosine similarity matrix
+        self.cosine_sim = cosine_similarity(self.tfidf_matrix, self.tfidf_matrix)
+
+    def recommend(self, title, top_n=5):
+        if title not in self.df['title'].values:
+            return None
+        
+        # Get the index of the TED talk for the given title
+        idx = self.df[self.df['title'] == title].index[0]
+        
+        # Get similarity scores for the given TED talk
+        sim_scores = list(enumerate(self.cosine_sim[idx]))
+        
+        # Sort the scores in descending order and get the top N recommendations
+        sim_scores = sorted(sim_scores, key=lambda x: x[1], reverse=True)[1:top_n+1]
+        indices = [i[0] for i in sim_scores]
+        
+        # Return the recommended TED talks
+        return self.df.iloc[indices][[
+            'title',
+            'main_speaker',
+            'description',
+            'tags',
+            'views',
+            'event',
+            'duration',
+            'published_date',
+            'ratings',
+            'url'  # 'url' is the correct column name for URLs
+        ]]
+
+
+
+
+import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
+class TEDRecommender:
+    def __init__(self, data_path="ted_main.csv"):
+        self.df = pd.read_csv(data_path)
+        self.df.dropna(subset=['title', 'description'], inplace=True)
+        self.df['description'] = self.df['description'].fillna('')
+        self.vectorizer = TfidfVectorizer(stop_words='english')
+        self.tfidf_matrix = self.vectorizer.fit_transform(self.df['description'])
+        self.cosine_sim = cosine_similarity(self.tfidf_matrix, self.tfidf_matrix)
+
+    def recommend(self, title, top_n=10):
+        if title not in self.df['title'].values:
+            return None
+        idx = self.df[self.df['title'] == title].index[0]
+        sim_scores = list(enumerate(self.cosine_sim[idx]))
+        sim_scores = sorted(sim_scores, key=lambda x: x[1], reverse=True)[1:top_n+1]
+        indices = [i[0] for i in sim_scores]
+        return self.df.iloc[indices][[
+            'title',
+            'main_speaker',
+            'description',
+            'tags',
+            'views',
+            'event',
+            'duration',
+            'published_date',
+            'ratings',
+            'url'  # ✅ Added
+        ]]
+
+    def search_by_keyword(self, query, top_n=5):
+        filtered_df = self.df[self.df['description'].str.contains(query, case=False, na=False)]
+        if filtered_df.empty:
+            return None
+        return filtered_df[[
+            'title',
+            'main_speaker',
+            'description',
+            'tags',
+            'views',
+            'event',
+            'duration',
+            'published_date',
+            'ratings',
+            'url'  # ✅ Added
+        ]]
